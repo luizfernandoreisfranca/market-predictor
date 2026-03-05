@@ -1,23 +1,25 @@
-export default function MetricCard({ label, value, sub, color = 'blue', delay = 0 }) {
-  const colorMap = {
-    blue:   '#3b82f6',
-    green:  '#10b981',
-    red:    '#ef4444',
-    yellow: '#f59e0b',
-    purple: '#8b5cf6',
-  }
-  const c = colorMap[color] || colorMap.blue
-
+export default function MetricCard({ label, value, sub, subColor, delay = 0, accent = false }) {
   return (
-    <div className={`card fade-up-${delay + 1}`} style={{ padding: '16px 20px' }}>
-      <p style={{ color: 'var(--text-3)', fontSize: 11, fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', marginBottom: 6 }}>
+    <div className={`card card-interactive fade-up-${delay + 1}`} style={{ padding: '20px 22px' }}>
+      <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 10 }}>
         {label}
       </p>
-      <p className="font-mono" style={{ fontSize: 22, fontWeight: 500, color: c, lineHeight: 1.2 }}>
-        {value ?? <span className="skeleton" style={{ display:'inline-block', width: 80, height: 22 }} />}
-      </p>
+      {value != null ? (
+        <p style={{
+          fontSize: 24, fontWeight: 800,
+          color: accent ? 'var(--blue-300)' : 'var(--text-1)',
+          lineHeight: 1.1, letterSpacing: '-0.5px',
+          animation: 'countUp 0.4s cubic-bezier(0.16,1,0.3,1) both',
+        }}>
+          {value}
+        </p>
+      ) : (
+        <div className="skeleton" style={{ height: 30, width: '75%' }} />
+      )}
       {sub && (
-        <p style={{ color: 'var(--text-2)', fontSize: 12, marginTop: 4 }}>{sub}</p>
+        <p style={{ fontSize: 13, fontWeight: 500, color: subColor || 'var(--text-2)', marginTop: 6 }}>
+          {sub}
+        </p>
       )}
     </div>
   )

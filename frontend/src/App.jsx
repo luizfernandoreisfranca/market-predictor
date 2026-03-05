@@ -1,67 +1,59 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api } from './api'
+import Sidebar from './components/Sidebar'
 import MetricCard from './components/MetricCard'
 import { PriceChart, MACDChart, RSIChart, VolumeChart } from './components/Charts'
 import SignalsPanel from './components/SignalsPanel'
 import PredictionPanel from './components/PredictionPanel'
 
-const PERIOD_OPTIONS = [
-  { label: '6M',  days: 180 },
-  { label: '1A',  days: 365 },
-  { label: '2A',  days: 730 },
-  { label: '3A',  days: 1095 },
+const PERIODS = [
+  { label: '3M', days: 90  },
+  { label: '6M', days: 180 },
+  { label: '1A', days: 365 },
+  { label: '2A', days: 730 },
 ]
 
-const TABS = ['📊 Análise', '🔔 Sinais', '🤖 ML Predict']
+const TABS = [
+  { id: 'chart',   label: 'Análise Técnica' },
+  { id: 'signals', label: 'Sinais'          },
+  { id: 'ml',      label: 'ML Predict'      },
+  { id: 'data',    label: 'Dados'           },
+]
 
 export default function App() {
-  const [assets, setAssets]         = useState(null)
-  const [assetType, setAssetType]   = useState('B3 (Brasil)')
-  const [ticker, setTicker]         = useState('PETR4')
-  const [period, setPeriod]         = useState(365)
-  const [tab, setTab]               = useState(0)
+  const [assets, setAssets]           = useState(null)
+  const [assetType, setAssetType]     = useState('B3 (Brasil)')
+  const [ticker, setTicker]           = useState('PETR4')
+  const [period, setPeriod]           = useState(365)
+  const [activeTab, setActiveTab]     = useState('chart')
 
-  const [quote, setQuote]           = useState(null)
-  const [chart, setChart]           = useState(null)
-  const [signals, setSignals]       = useState(null)
-  const [prediction, setPrediction] = useState(null)
+  const [quote, setQuote]             = useState(null)
+  const [chart, setChart]             = useState(null)
+  const [signals, setSignals]         = useState(null)
+  const [prediction, setPrediction]   = useState(null)
   const [predLoading, setPredLoading] = useState(false)
+  const [loading, setLoading]         = useState(false)
+  const [error, setError]             = useState(null)
 
-  const [loading, setLoading] = useState(false)
-  const [error, setError]     = useState(null)
+  useEffect(() => { api.assets().then(setAssets).catch(() => {}) }, [])
 
-  // Load asset list
-  useEffect(() => {
-    api.assets().then(setAssets).catch(() => {})
-  }, [])
-
-  // Load market data whenever ticker/period changes
   const loadData = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    setQuote(null)
-    setChart(null)
-    setSignals(null)
-    setPrediction(null)
+    setLoading(true); setError(null)
+    setQuote(null); setChart(null); setSignals(null); setPrediction(null)
     try {
       const [q, c, s] = await Promise.all([
         api.quote(assetType, ticker, period),
         api.chart(assetType, ticker, period),
         api.signals(assetType, ticker),
       ])
-      setQuote(q)
-      setChart(c)
-      setSignals(s)
-    } catch (e) {
-      setError('Erro ao carregar dados. Verifique se o backend está rodando.')
-    } finally {
-      setLoading(false)
-    }
+      setQuote(q); setChart(c); setSignals(s)
+    } catch {
+      setError('Erro de conexão. Verifique se o backend está rodando na porta 8000.')
+    } finally { setLoading(false) }
   }, [assetType, ticker, period])
 
   useEffect(() => { loadData() }, [loadData])
 
-  // Handle asset type change
   const handleAssetTypeChange = (type) => {
     setAssetType(type)
     const first = Object.keys(assets?.[type] || {})[0]
@@ -70,246 +62,306 @@ export default function App() {
 
   const handlePredict = async () => {
     setPredLoading(true)
-    try {
-      const p = await api.predict(assetType, ticker)
-      setPrediction(p)
-    } catch {
-      alert('Erro ao treinar modelo.')
-    } finally {
-      setPredLoading(false)
-    }
+    try { setPrediction(await api.predict(assetType, ticker)) }
+    catch { alert('Erro ao treinar modelo.') }
+    finally { setPredLoading(false) }
   }
 
-  const fmt = (v, dec = 2) => v != null ? Number(v).toFixed(dec) : '—'
-  const fmtPct = (v) => v != null ? `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}%` : '—'
-  const pctColor = (v) => v > 0 ? '#10b981' : v < 0 ? '#ef4444' : 'var(--text-2)'
+  const fmt    = (v, d = 2) => v != null ? Number(v).toFixed(d) : null
+  const fmtPct = v => v != null ? `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}%` : null
+  const pctColor = v => v > 0 ? 'var(--green)' : v < 0 ? 'var(--red)' : 'var(--yellow)'
 
   const assetName = assets?.[assetType]?.[ticker] || ticker
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ display: 'flex', minHeight: '100vh' }}>
+      <Sidebar
+        activeTab={activeTab} onTabChange={setActiveTab}
+        assets={assets} assetType={assetType} ticker={ticker}
+        onAssetTypeChange={handleAssetTypeChange} onTickerChange={setTicker}
+      />
 
-      {/* ── Header ─────────────────────────────────────────────────────── */}
-      <header style={{
-        borderBottom: '1px solid var(--border)',
-        background: 'rgba(13,20,36,0.8)',
-        backdropFilter: 'blur(12px)',
-        position: 'sticky', top: 0, zIndex: 100,
-        padding: '0 24px',
-      }}>
-        <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 56 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 20 }}>📈</span>
-            <span className="font-display" style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>
-              Market Predictor
-            </span>
-            <span className="badge badge-blue" style={{ marginLeft: 4 }}>ML</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {/* Asset type */}
-            <select value={assetType} onChange={e => handleAssetTypeChange(e.target.value)} style={{ minWidth: 160 }}>
-              {Object.keys(assets || { 'B3 (Brasil)': {}, 'NYSE/NASDAQ (EUA)': {}, 'Criptomoedas': {} }).map(k => (
-                <option key={k} value={k}>{k}</option>
-              ))}
-            </select>
-            {/* Ticker */}
-            <select value={ticker} onChange={e => setTicker(e.target.value)} style={{ minWidth: 140 }}>
-              {Object.entries(assets?.[assetType] || {}).map(([k, v]) => (
-                <option key={k} value={k}>{k} — {v}</option>
-              ))}
-            </select>
-            {/* Period */}
-            <div style={{ display: 'flex', gap: 4 }}>
-              {PERIOD_OPTIONS.map(p => (
-                <button key={p.days} className={`btn btn-ghost ${period === p.days ? 'active' : ''}`}
-                  onClick={() => setPeriod(p.days)}
-                  style={{ padding: '5px 10px', fontSize: 12 }}>
-                  {p.label}
-                </button>
-              ))}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+
+        {/* Header */}
+        <header style={{
+          height: 64, padding: '0 28px',
+          borderBottom: '1px solid var(--border)',
+          background: 'rgba(17,19,24,0.85)',
+          backdropFilter: 'blur(16px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          position: 'sticky', top: 0, zIndex: 50, flexShrink: 0,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                <h1 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-1)', letterSpacing: '-0.5px' }}>
+                  {assetName}
+                </h1>
+                <span className="badge badge-blue" style={{ fontSize: 11 }}>{ticker}</span>
+              </div>
+              {quote && (
+                <p style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 1 }}>
+                  {quote.from} → {quote.to} · {quote.records} registros
+                </p>
+              )}
             </div>
+            {quote && (
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginLeft: 8 }}>
+                <span style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-1)', letterSpacing: '-0.5px' }}>
+                  {fmt(quote.price, 4)}
+                </span>
+                <span style={{ fontSize: 14, fontWeight: 600, color: pctColor(quote.change_pct) }}>
+                  {fmtPct(quote.change_pct)}
+                </span>
+              </div>
+            )}
           </div>
-        </div>
-      </header>
 
-      {/* ── Main ───────────────────────────────────────────────────────── */}
-      <main style={{ flex: 1, maxWidth: 1280, margin: '0 auto', width: '100%', padding: '24px 24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {PERIODS.map(p => (
+              <button key={p.days} className={`btn btn-ghost ${period === p.days ? 'active' : ''}`}
+                onClick={() => setPeriod(p.days)}
+                style={{ padding: '6px 12px', fontSize: 13, borderRadius: 8 }}>
+                {p.label}
+              </button>
+            ))}
+            {loading && <div className="spinner" style={{ marginLeft: 8 }} />}
+          </div>
+        </header>
 
+        {/* Error */}
         {error && (
           <div style={{
-            background: 'var(--red-dim)', border: '1px solid #ef44444d',
-            borderRadius: 10, padding: '12px 16px', marginBottom: 20,
-            color: '#fca5a5', fontSize: 13,
+            margin: '16px 28px 0',
+            padding: '12px 16px', borderRadius: 12,
+            background: 'var(--red-dim)', border: '1px solid rgba(244,67,59,0.3)',
           }}>
-            ⚠️ {error}
+            <p style={{ fontSize: 13, color: 'var(--red)', fontWeight: 500 }}>⚠️ {error}</p>
           </div>
         )}
 
-        {/* Title */}
-        <div className="fade-up" style={{ marginBottom: 20 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-            <h1 className="font-display" style={{ fontSize: 28, fontWeight: 800, color: 'var(--text-1)' }}>
-              {assetName}
-            </h1>
-            <span className="font-mono" style={{ fontSize: 14, color: 'var(--text-3)' }}>{ticker}</span>
-            {quote && (
-              <span style={{ color: pctColor(quote.change_pct), fontSize: 14, fontWeight: 600 }}>
-                {fmtPct(quote.change_pct)} hoje
-              </span>
-            )}
+        {/* Content */}
+        <main style={{ flex: 1, padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+
+          {/* KPIs */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12 }}>
+            <MetricCard label="Preço Atual"
+              value={quote ? fmt(quote.price, 4) : null}
+              sub={quote ? fmtPct(quote.change_pct) : null}
+              subColor={quote ? pctColor(quote.change_pct) : null}
+              delay={0} accent />
+            <MetricCard label="Semana"
+              value={quote ? fmtPct(quote.week_pct) : null}
+              subColor={quote ? pctColor(quote.week_pct) : null}
+              delay={1} />
+            <MetricCard label="Mês"
+              value={quote ? fmtPct(quote.month_pct) : null}
+              subColor={quote ? pctColor(quote.month_pct) : null}
+              delay={2} />
+            <MetricCard label="RSI (14)"
+              value={quote ? fmt(quote.rsi, 1) : null}
+              sub={quote ? (quote.rsi < 30 ? 'Sobrevendido' : quote.rsi > 70 ? 'Sobrecomprado' : 'Neutro') : null}
+              subColor={quote ? (quote.rsi < 30 ? 'var(--green)' : quote.rsi > 70 ? 'var(--red)' : 'var(--yellow)') : null}
+              delay={3} />
+            <MetricCard label="Volatilidade 7d"
+              value={quote ? `${fmt(quote.volatility_7d)}%` : null}
+              delay={4} />
           </div>
-          {quote && (
-            <p style={{ color: 'var(--text-3)', fontSize: 12, marginTop: 4 }}>
-              {quote.from} → {quote.to} · {quote.records} registros
-            </p>
-          )}
-        </div>
 
-        {/* KPIs */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 24 }}>
-          <MetricCard label="Preço Atual" value={quote ? fmt(quote.price, 4) : null}
-            sub={quote ? fmtPct(quote.change_pct) : null}
-            color={quote?.change_pct >= 0 ? 'green' : 'red'} delay={0} />
-          <MetricCard label="Semana" value={quote ? fmtPct(quote.week_pct) : null}
-            color={quote?.week_pct >= 0 ? 'green' : 'red'} delay={1} />
-          <MetricCard label="Mês" value={quote ? fmtPct(quote.month_pct) : null}
-            color={quote?.month_pct >= 0 ? 'green' : 'red'} delay={2} />
-          <MetricCard label="RSI (14)" value={quote ? fmt(quote.rsi, 1) : null}
-            sub={quote ? (quote.rsi < 30 ? 'Sobrevendido' : quote.rsi > 70 ? 'Sobrecomprado' : 'Neutro') : null}
-            color={quote ? (quote.rsi < 30 ? 'green' : quote.rsi > 70 ? 'red' : 'yellow') : 'blue'} delay={3} />
-          <MetricCard label="Volatilidade 7d" value={quote ? `${fmt(quote.volatility_7d)}%` : null}
-            color="purple" delay={4} />
-        </div>
+          {/* Tabs */}
+          <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)', paddingBottom: 0 }}>
+            {TABS.map(tab => (
+              <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
+                padding: '10px 18px', background: 'transparent', border: 'none',
+                cursor: 'pointer', fontSize: 14, fontWeight: 500,
+                color: activeTab === tab.id ? 'var(--text-1)' : 'var(--text-3)',
+                borderBottom: `2px solid ${activeTab === tab.id ? 'var(--blue-500)' : 'transparent'}`,
+                marginBottom: -1, transition: 'all 0.15s',
+                fontFamily: "'Plus Jakarta Sans', sans-serif",
+              }}
+              onMouseEnter={e => { if (activeTab !== tab.id) e.currentTarget.style.color = 'var(--text-2)' }}
+              onMouseLeave={e => { if (activeTab !== tab.id) e.currentTarget.style.color = 'var(--text-3)' }}>
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-        {/* Tabs + Content */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 16, alignItems: 'start' }}>
+          {/* Tab content */}
+          <div style={{ display: 'grid', gridTemplateColumns: activeTab === 'chart' ? '1fr 320px' : '1fr', gap: 16, flex: 1 }}>
 
-          {/* Left: chart area */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="tab-list" style={{ width: 'fit-content' }}>
-              {TABS.map((t, i) => (
-                <button key={i} className={`tab-btn ${tab === i ? 'active' : ''}`} onClick={() => setTab(i)}>
-                  {t}
-                </button>
-              ))}
-            </div>
+            {/* Main panel */}
+            <div className="card fade-up" style={{ padding: '24px' }}>
 
-            <div className="card" style={{ padding: '20px' }}>
-              {tab === 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {activeTab === 'chart' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                   <div>
-                    <p style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.7px', marginBottom: 10 }}>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 14 }}>
                       Preço · SMA · Bollinger Bands
                     </p>
                     <PriceChart data={chart} />
                   </div>
-                  <div style={{ height: 1, background: 'var(--border)' }} />
+                  <div className="divider" />
                   <div>
-                    <p style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.7px', marginBottom: 10 }}>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 12 }}>
                       MACD
                     </p>
                     <MACDChart data={chart} />
                   </div>
-                  <div style={{ height: 1, background: 'var(--border)' }} />
+                  <div className="divider" />
                   <div>
-                    <p style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.7px', marginBottom: 10 }}>
-                      RSI · Sobrecomprado/Sobrevendido
+                    <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 12 }}>
+                      RSI — Força Relativa
                     </p>
                     <RSIChart data={chart} />
                   </div>
-                  <div style={{ height: 1, background: 'var(--border)' }} />
+                  <div className="divider" />
                   <div>
-                    <p style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.7px', marginBottom: 10 }}>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 12 }}>
                       Volume
                     </p>
                     <VolumeChart data={chart} />
                   </div>
                 </div>
               )}
-              {tab === 1 && <SignalsPanel signals={signals} />}
-              {tab === 2 && (
-                <PredictionPanel
-                  prediction={prediction}
-                  onPredict={handlePredict}
-                  loading={predLoading}
-                />
-              )}
-            </div>
-          </div>
 
-          {/* Right: info sidebar */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {/* Indicadores rápidos */}
-            <div className="card" style={{ padding: '16px 20px' }}>
-              <p style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 14 }}>
-                Indicadores
-              </p>
-              {quote ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {[
-                    ['SMA 14',    fmt(quote.sma_14, 4)],
-                    ['SMA 50',    fmt(quote.sma_50, 4)],
-                    ['MACD',      fmt(quote.macd, 4)],
-                    ['BB %',      fmt(quote.bb_pct, 3)],
-                    ['Estoc. K',  fmt(quote.stoch_k, 1)],
-                  ].map(([label, val]) => (
-                    <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <p style={{ color: 'var(--text-3)', fontSize: 12 }}>{label}</p>
-                      <p className="font-mono" style={{ color: 'var(--text-1)', fontSize: 12 }}>{val}</p>
+              {activeTab === 'signals' && <SignalsPanel signals={signals} />}
+              {activeTab === 'ml'      && <PredictionPanel prediction={prediction} onPredict={handlePredict} loading={predLoading} />}
+
+              {activeTab === 'data' && (
+                <div>
+                  <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 16 }}>
+                    Últimos 50 registros
+                  </p>
+                  {chart ? (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                        <thead>
+                          <tr>{['Data','Fechamento','Máxima','Mínima','Volume','RSI','MACD'].map(h => (
+                            <th key={h} style={{
+                              color: 'var(--text-3)', padding: '8px 12px', textAlign: 'left',
+                              borderBottom: '1px solid var(--border)', fontSize: 11,
+                              fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px',
+                            }}>{h}</th>
+                          ))}</tr>
+                        </thead>
+                        <tbody>
+                          {chart.dates.slice(-50).reverse().map((d, i) => {
+                            const idx = chart.dates.length - 1 - i
+                            return (
+                              <tr key={d} style={{ borderBottom: '1px solid var(--border)', transition: 'background 0.1s', cursor: 'default' }}
+                                onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-elevated)'}
+                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                                {[d, chart.close[idx]?.toFixed(2), chart.high[idx]?.toFixed(2),
+                                  chart.low[idx]?.toFixed(2), chart.volume[idx]?.toLocaleString(),
+                                  chart.rsi[idx]?.toFixed(1), chart.macd[idx]?.toFixed(4)
+                                ].map((v, j) => (
+                                  <td key={j} style={{
+                                    padding: '9px 12px',
+                                    color: j === 0 ? 'var(--text-3)' : 'var(--text-1)',
+                                    fontWeight: j === 1 ? 600 : 400,
+                                  }}>{v ?? '—'}</td>
+                                ))}
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {[...Array(5)].map((_, i) => (
-                    <div key={i} className="skeleton" style={{ height: 18, borderRadius: 4 }} />
-                  ))}
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {[...Array(8)].map((_, i) => <div key={i} className="skeleton" style={{ height: 36 }} />)}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Sinal rápido */}
-            {signals && (
-              <div className="card" style={{ padding: '16px 20px' }}>
-                <p style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 12 }}>
-                  Sinal Rápido
-                </p>
-                {(() => {
-                  const c = { 'FORTE COMPRA': '#10b981', 'COMPRA': '#34d399', 'NEUTRO': '#f59e0b', 'VENDA': '#f87171', 'FORTE VENDA': '#ef4444' }[signals.overall] || '#8b9bbf'
+            {/* Right sidebar — only on chart tab */}
+            {activeTab === 'chart' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+
+                {/* Indicadores */}
+                <div className="card fade-up-2" style={{ padding: '20px' }}>
+                  <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 16 }}>
+                    Indicadores
+                  </p>
+                  {quote ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+                      {[
+                        ['SMA 14',    fmt(quote.sma_14, 4),  'var(--yellow)'],
+                        ['SMA 50',    fmt(quote.sma_50, 4),  '#a855f7'     ],
+                        ['MACD',      fmt(quote.macd, 4),    'var(--green)'],
+                        ['Bollinger', fmt(quote.bb_pct, 3),  'var(--blue-300)'],
+                        ['Estoc. K',  fmt(quote.stoch_k, 1), 'var(--text-1)'],
+                      ].map(([lbl, val, color], i) => (
+                        <div key={lbl} style={{
+                          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                          padding: '11px 0',
+                          borderBottom: i < 4 ? '1px solid var(--border)' : 'none',
+                        }}>
+                          <p style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 500 }}>{lbl}</p>
+                          <p style={{ fontSize: 14, color, fontWeight: 700 }}>{val}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {[...Array(5)].map((_, i) => <div key={i} className="skeleton" style={{ height: 22 }} />)}
+                    </div>
+                  )}
+                </div>
+
+                {/* Sinal rápido */}
+                {signals && (() => {
+                  const meta = {
+                    'FORTE COMPRA': { c: 'var(--green)',  bg: 'var(--green-dim)',  b: 'rgba(5,177,105,0.2)'  },
+                    'COMPRA':       { c: 'var(--green)',  bg: 'var(--green-dim)',  b: 'rgba(5,177,105,0.2)'  },
+                    'NEUTRO':       { c: 'var(--yellow)', bg: 'var(--yellow-dim)', b: 'rgba(245,166,35,0.2)' },
+                    'VENDA':        { c: 'var(--red)',    bg: 'var(--red-dim)',    b: 'rgba(244,67,59,0.2)'  },
+                    'FORTE VENDA':  { c: 'var(--red)',    bg: 'var(--red-dim)',    b: 'rgba(244,67,59,0.2)'  },
+                  }[signals.overall] || { c: 'var(--text-2)', bg: 'var(--bg-elevated)', b: 'var(--border)' }
                   return (
-                    <div style={{ textAlign: 'center' }}>
-                      <p className="font-display" style={{ fontSize: 22, fontWeight: 800, color: c }}>{signals.overall}</p>
-                      <p style={{ color: 'var(--text-3)', fontSize: 12, marginTop: 6 }}>
-                        🟢 {signals.buys} compra · 🔴 {signals.sells} venda
+                    <div className="card fade-up-3" style={{
+                      padding: '20px', textAlign: 'center',
+                      background: meta.bg, borderColor: meta.b,
+                    }}>
+                      <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 10 }}>
+                        Sinal de Mercado
+                      </p>
+                      <p style={{ fontSize: 20, fontWeight: 800, color: meta.c, letterSpacing: '-0.5px' }}>
+                        {signals.overall}
+                      </p>
+                      <p style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 8 }}>
+                        ↑ {signals.buys} compra · ↓ {signals.sells} venda
                       </p>
                     </div>
                   )
                 })()}
+
+                {/* About */}
+                <div className="card fade-up-4" style={{ padding: '18px 20px' }}>
+                  <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 10 }}>
+                    Sobre
+                  </p>
+                  <p style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.7 }}>
+                    Análise técnica e ML para ações (B3, NYSE) e criptomoedas.
+                  </p>
+                  <p style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 10 }}>
+                    ⚠️ Fins educacionais.
+                  </p>
+                </div>
               </div>
             )}
-
-            {/* About */}
-            <div className="card" style={{ padding: '16px 20px' }}>
-              <p style={{ color: 'var(--text-3)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 10 }}>
-                Sobre
-              </p>
-              <p style={{ color: 'var(--text-2)', fontSize: 12, lineHeight: 1.6 }}>
-                Dashboard de análise técnica e ML para ações (B3, NYSE) e criptomoedas.
-              </p>
-              <p style={{ color: 'var(--text-3)', fontSize: 11, marginTop: 10, lineHeight: 1.6 }}>
-                ⚠️ Fins educacionais. Não é recomendação de investimento.
-              </p>
-            </div>
           </div>
-        </div>
-      </main>
+        </main>
 
-      {/* Footer */}
-      <footer style={{ borderTop: '1px solid var(--border)', padding: '16px 24px', textAlign: 'center' }}>
-        <p style={{ color: 'var(--text-3)', fontSize: 12 }}>
-          Market Predictor · FastAPI + React · Dados via Yahoo Finance
-        </p>
-      </footer>
+        {/* Footer */}
+        <footer style={{ padding: '14px 28px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <p style={{ fontSize: 12, color: 'var(--text-3)' }}>Market Predictor · FastAPI + React</p>
+          <p style={{ fontSize: 12, color: 'var(--text-3)' }}>{new Date().toLocaleString('pt-BR')}</p>
+        </footer>
+      </div>
     </div>
   )
 }
